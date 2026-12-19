@@ -3,14 +3,14 @@
 import pandas as pd
 import streamlit as st
 
+from src.detectors import run_all_detectors
 from src.profiler import dataset_summary, profile_dataframe
 
 MAX_MB = 20
 
 st.set_page_config(page_title="Data-Quality Agent", page_icon="🧹", layout="wide")
 st.title("🧹 AI Data-Quality Agent")
-st.caption("Upload a CSV and see what is inside. Issue detection comes next.")
-
+st.caption("Upload a CSV to see its profile and the data-quality issues found in it.")
 uploaded = st.file_uploader("Upload a CSV file", type=["csv"])
 
 if uploaded is None:
@@ -39,7 +39,21 @@ c3.metric("Duplicate rows", summary["duplicate_rows"])
 c4.metric("Missing cells", f"{summary['missing_cells']:,}")
 
 st.subheader("Preview")
-st.dataframe(df.head(20), use_container_width=True)
+st.dataframe(df.head(20), width="stretch")
 
 st.subheader("Column profile")
-st.dataframe(profile_dataframe(df).astype(str), use_container_width=True)
+st.dataframe(profile_dataframe(df).astype(str), width="stretch")
+
+
+st.subheader("Detected issues")
+issues = run_all_detectors(df)
+
+if not issues:
+    st.success("No issues found by the rule-based detectors.")
+else:
+    st.warning(f"{len(issues)} issue(s) found")
+    for issue in issues:
+        title = f"{issue['type']} - {issue['message']}"
+        with st.expander(title):
+            st.write("Affected rows (row numbers start at 0):", issue["rows"])
+            st.dataframe(df.loc[issue["rows"]], width="stretch")
