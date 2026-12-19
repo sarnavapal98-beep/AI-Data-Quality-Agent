@@ -7,12 +7,13 @@
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![pandas](https://img.shields.io/badge/pandas-150458?style=for-the-badge&logo=pandas&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white)
-![Jupyter](https://img.shields.io/badge/Jupyter-F37626?style=for-the-badge&logo=jupyter&logoColor=white)
+![pytest](https://img.shields.io/badge/tests-17%20passing-brightgreen?style=for-the-badge&logo=pytest&logoColor=white)
 ![Status](https://img.shields.io/badge/Status-In%20Progress-orange?style=for-the-badge)
 
 [Problem](#-the-problem) •
 [How it works](#-how-it-works) •
 [Features](#-features) •
+[Real-data lessons](#-lessons-from-testing-on-real-data) •
 [Run locally](#-run-locally) •
 [Roadmap](#-roadmap) •
 [Benchmark](#-benchmark)
@@ -42,14 +43,18 @@ flowchart LR
     A[📁 Upload CSV] --> B[🔍 Profiler]
     B --> C[📏 Rule-based detectors]
     C --> D[📋 Issue list]
-    D --> E[🤖 LLM explains and suggests fixes]
-    E --> F{👤 User approves?}
-    F -- Yes --> G[✅ Fix applied to a copy]
-    F -- No --> H[⏭️ Skipped]
-    G --> I[📊 Before / After report]
+    D --> E[🤖 LLM explains the issue and picks a fix]
+    E --> F[🧰 Library of predefined, tested fixes]
+    F --> G{👤 User approves?}
+    G -- Yes --> H[✅ Validate, then apply to a copy]
+    G -- No --> I[⏭️ Skipped]
+    H --> J[📊 Before / After report and cleaned CSV]
 ```
 
-> **Key design decision:** rules **find** the problems (reliable and testable), and the LLM **explains** them and proposes fixes. Nothing changes without approval, and fixes always run on a copy of the data.
+> **Key design decisions**
+> - **Rules find** the problems (reliable and testable). The LLM **explains** them.
+> - The LLM never writes code that gets executed. It only **chooses from a library of predefined, tested fixes**, and a human approves each one.
+> - Fixes are validated and applied to a **copy** of the data, never the original.
 
 ## ✨ Features
 
@@ -57,19 +62,35 @@ flowchart LR
 |---|:---:|
 | Upload CSV, preview, dataset summary | ✅ Done |
 | Column profiler (types, missing %, unique values, stats) | ✅ Done |
-| Duplicate row detector | 🧪 Prototyped in notebook |
-| Missing value detector | 🧪 Prototyped in notebook |
-| Inconsistent category detector (`Delhi` / `delhi `) | 🧪 Prototyped in notebook |
-| Negative value detector | 🧪 Prototyped in notebook |
-| Outlier detector (IQR rule) | 🔜 Planned |
-| Future date detector | 🔜 Planned |
-| LLM explanations and fix suggestions (tool calling) | 🔜 Planned |
-| Approve / reject fixes, before/after report | 🔜 Planned |
-| Benchmark: precision and recall on injected errors | 🔜 Planned |
+| Six rule-based detectors: duplicates, missing values, inconsistent categories, negative values, outliers, future dates | ✅ Done |
+| Issue cards in the web app, with affected rows and explanatory notes | ✅ Done |
+| 17 automated tests (pytest) | ✅ Done |
+| Tuned on real data to reduce false alarms (Titanic) | ✅ Done |
+| Incorrect data-type detector (e.g. text inside a number column) | 🔜 Planned |
+| Invalid category values (outside an allowed list) | 🔜 Planned |
+| Modular rule registry (add a rule with one function) | 🔜 Planned |
+| LLM explanations of each issue | 🔜 Planned |
+| Library of predefined, validated fixes | 🔜 Planned |
+| Approve / reject each fix, with a history of approved changes | 🔜 Planned |
+| Before / after data-quality comparison and downloadable cleaned CSV | 🔜 Planned |
+| Benchmark: precision, recall, fix success rate, rules vs LLM-assisted | 🔜 Planned |
+
+## 🔬 Lessons from testing on real data
+
+The sample file has errors I planted myself, so passing on it proves little. I also ran the detectors on the real **Titanic passenger dataset** (891 rows, 15 columns), and the first version produced many false alarms:
+
+| Finding on real data | What I changed |
+|---|---|
+| `parch` and `sibsp` (family counts) were flagged as outliers because the "normal range" collapsed to `[0, 0]` | Skip columns that hold only a few repeated whole numbers |
+| Elderly passengers and expensive tickets were flagged as outliers | Use a wider threshold (3 × IQR instead of 1.5 × IQR) so only extreme values count |
+| 107 "duplicate rows" were reported, but the data has no ID column, so identical rows can be different people | Add a warning note when no ID column exists |
+| `deck` is 77% empty, which is not a mistake but a column that was rarely recorded | Add a note suggesting to drop the column, not fill it |
+
+Result: the Titanic report went from **9 issue cards to 6**, and the remaining ones carry a note explaining the uncertainty. In Week 4 this will become a measured false-positive rate.
 
 ## 🧪 Sample data
 
-`data/sample_messy.csv` is a small sales file with deliberately planted errors, used to check that every detector works.
+`data/sample_messy.csv` is a small sales file with deliberately planted errors, used as a known answer key for the detectors.
 
 <details>
 <summary><b>Click to see the planted errors</b></summary>
@@ -87,6 +108,8 @@ flowchart LR
 
 </details>
 
+`data/titanic.csv` is the public Titanic passenger dataset (from the [seaborn-data](https://github.com/mwaskom/seaborn-data) repository), used to check behaviour on real, unplanted data.
+
 ## 🚀 Run locally
 
 ```bash
@@ -96,7 +119,7 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Then upload `data/sample_messy.csv` in the browser.
+Then upload `data/sample_messy.csv` or `data/titanic.csv` in the browser.
 
 **Run the tests**
 
@@ -109,36 +132,42 @@ pytest
 
 ```
 AI-Data-Quality-Agent/
-├── app.py                  # Streamlit web app
+├── app.py                    # Streamlit web app
+├── conftest.py               # Lets pytest import from src/
 ├── src/
-│   └── profiler.py         # Column profile and dataset summary
+│   ├── profiler.py           # Column profile and dataset summary
+│   └── detectors.py          # Six rule-based detectors + run_all_detectors()
 ├── data/
-│   └── sample_messy.csv    # Sample file with planted errors
+│   ├── sample_messy.csv      # Sample file with planted errors
+│   └── titanic.csv           # Real dataset used for testing
 ├── tests/
-│   └── test_profiler.py    # Unit tests
-├── day1.ipynb              # Notebook: data exploration and detector prototypes
+│   ├── test_profiler.py
+│   └── test_detectors.py
+├── day1.ipynb                # Notebook: data exploration and detector prototypes
 ├── requirements.txt
 └── README.md
 ```
 
 ## 🗺️ Roadmap
 
-- [x] **Week 1:** upload page, profiler, first detectors
-- [ ] **Week 1:** remaining detectors, moved into `src/detectors.py` with tests
-- [ ] **Week 2:** LLM explanations, tool calling, safe fix proposals
-- [ ] **Week 3:** approval flow in the UI, error handling, deployment
+- [x] **Week 1:** upload page, profiler, six detectors, issue cards, tests, tuning on real data
+- [ ] **Week 1 (remaining):** incorrect data-type detector, invalid category values, rule registry
+- [ ] **Week 2:** LLM explanations, library of predefined and validated fixes
+- [ ] **Week 3:** approve/reject flow, change history, cleaned CSV download, before/after comparison, deployment
 - [ ] **Week 4:** benchmark on 5 public datasets, error analysis, demo GIF
 
 ## 📊 Benchmark
 
-*Coming in Week 4.* The plan is to take 5 public datasets, inject known errors, and compare the agent against a rules-only baseline.
+*Coming in Week 4.* The plan is to take 5 public datasets, inject known errors, and compare a rules-only baseline against an LLM-assisted approach. The LLM-assisted version will also review column summaries to flag subtle problems that rules miss.
 
-| Error type | Rules-only recall | Agent recall | Agent precision |
+| Error type | Rules-only recall | LLM-assisted recall | LLM-assisted precision |
 |---|:---:|:---:|:---:|
 | Duplicates | TBD | TBD | TBD |
 | Category typos | TBD | TBD | TBD |
 | Outliers | TBD | TBD | TBD |
 | Missing values | TBD | TBD | TBD |
+
+Also to be measured: **fix success rate** (of the fixes applied, how many removed the injected error) and the **false-positive rate** on clean data.
 
 ## 🔒 Privacy
 
