@@ -55,5 +55,10 @@ else:
     for issue in issues:
         title = f"{issue['type']} - {issue['message']}"
         with st.expander(title):
-            st.write("Affected rows (row numbers start at 0):", issue["rows"])
-            st.dataframe(df.loc[issue["rows"]], width="stretch")
+            if issue.get("note"):
+                st.info(issue["note"])
+            rows = issue["rows"]
+            st.write(f"Affected rows: {len(rows)} (row numbers start at 0)")
+            st.dataframe(df.loc[rows[:20]], width="stretch")
+            if len(rows) > 20:
+                st.caption(f"Showing the first 20 of {len(rows)} affected rows.")

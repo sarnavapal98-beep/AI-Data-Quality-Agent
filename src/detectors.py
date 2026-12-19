@@ -28,16 +28,31 @@ def parse_date_columns(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def _has_id_column(df):
+    """Heuristic: does any column name look like an ID (order_id, ID, PassengerId)?"""
+    for col in df.columns:
+        name = str(col).lower().replace(" ", "_")
+        if name.endswith("id") or "id" in name.split("_"):
+            return True
+    return False
+
+
 def detect_duplicates(df):
     issues = []
     dup_mask = df.duplicated(keep=False)
     if dup_mask.any():
-        issues.append({
+        issue = {
             "type": "duplicate_rows",
             "column": None,
             "rows": df.index[dup_mask].tolist(),
             "message": f"{df.duplicated().sum()} duplicate row(s) found",
-        })
+        }
+        if not _has_id_column(df):
+            issue["note"] = (
+                "No ID column found, so identical rows may be different real records "
+                "(for example, two people with the same details). Check before removing them."
+            )
+        issues.append(issue)
     return issues
 
 
@@ -46,12 +61,19 @@ def detect_missing(df):
     for col in df.columns:
         mask = df[col].isna()
         if mask.any():
-            issues.append({
+            share = mask.mean()
+            issue = {
                 "type": "missing_values",
                 "column": col,
                 "rows": df.index[mask].tolist(),
-                "message": f"{mask.sum()} missing value(s) in '{col}'",
-            })
+                "message": f"{mask.sum()} missing value(s) in '{col}' ({share:.1%})",
+            }
+            if share > 0.5:
+                issue["note"] = (
+                    f"{share:.0%} of this column is empty. "
+                    "Consider dropping the column instead of filling it."
+                )
+            issues.append(issue)
     return issues
 
 
@@ -88,15 +110,31 @@ def detect_negative_values(df):
     return issues
 
 
-def detect_outliers(df):
+def detect_outliers(df, iqr_multiplier=3.0):
+    """Flag values far outside the normal range (IQR rule).
+
+    iqr_multiplier=3.0 finds only extreme values. The usual 1.5 flags
+    too many normal values in skewed columns such as prices or fares.
+    """
     issues = []
     for col in df.select_dtypes("number").columns:
         series = df[col].dropna()
+        if series.empty:
+            continue
+
+        # A column with only a few repeated values is a count or a category
+        # (family size, class, 0/1 flags), not a measurement. Skip it.
+        n_unique = series.nunique()
+        if n_unique <= 10 and n_unique < 0.05 * len(series):
+            continue
+
         q1 = series.quantile(0.25)
         q3 = series.quantile(0.75)
         iqr = q3 - q1
-        lower = q1 - 1.5 * iqr
-        upper = q3 + 1.5 * iqr
+        if iqr == 0:
+            continue
+        lower = q1 - iqr_multiplier * iqr
+        upper = q3 + iqr_multiplier * iqr
 
         mask = (df[col] < lower) | (df[col] > upper)
         if mask.any():
@@ -105,6 +143,7 @@ def detect_outliers(df):
                 "column": col,
                 "rows": df.index[mask].tolist(),
                 "message": f"{mask.sum()} outlier(s) in '{col}' outside [{lower:.1f}, {upper:.1f}]",
+                "note": "An outlier is unusual, not always wrong. Check whether the values are plausible.",
             })
     return issues
 
