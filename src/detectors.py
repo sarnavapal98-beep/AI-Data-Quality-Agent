@@ -96,6 +96,41 @@ def detect_inconsistent_categories(df):
     return issues
 
 
+def detect_mixed_types(df, min_numeric_share=0.8):
+    """Find text columns that are mostly numbers, with a few values that are not.
+
+    Example: a 'marks' column holding "78", "85", "abc", "92".
+    Pandas reads such a column as text, so the numeric checks (negative
+    values, outliers) silently skip it. This detector points it out.
+    """
+    issues = []
+    for col in df.columns:
+        if not pd.api.types.is_string_dtype(df[col]):
+            continue
+        values = df[col].dropna()
+        if values.empty:
+            continue
+
+        as_numbers = pd.to_numeric(values.astype(str).str.strip(), errors="coerce")
+        share = as_numbers.notna().mean()
+
+        if min_numeric_share <= share < 1.0:
+            bad = values[as_numbers.isna()]
+            examples = bad.unique().tolist()[:5]
+            issues.append({
+                "type": "mixed_types",
+                "column": col,
+                "rows": bad.index.tolist(),
+                "message": (
+                    f"'{col}' looks numeric, but {len(bad)} value(s) are not numbers: {examples}"
+                ),
+                "note": (
+                    "Because of these values the column is stored as text, "
+                    "so numeric checks (negative values, outliers) skip it."
+                ),
+            })
+    return issues
+
 def detect_negative_values(df):
     issues = []
     for col in df.select_dtypes("number").columns:
@@ -171,6 +206,7 @@ def run_all_detectors(df):
         detect_duplicates(df)
         + detect_missing(df)
         + detect_inconsistent_categories(df)
+        + detect_mixed_types(df)
         + detect_negative_values(df)
         + detect_outliers(df)
         + detect_future_dates(df)

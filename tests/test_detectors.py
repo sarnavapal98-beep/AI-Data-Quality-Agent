@@ -5,6 +5,7 @@ from src.detectors import (
     detect_future_dates,
     detect_inconsistent_categories,
     detect_missing,
+    detect_mixed_types,
     detect_negative_values,
     detect_outliers,
     parse_date_columns,
@@ -58,6 +59,28 @@ def test_clean_categories_have_no_issue():
     df = pd.DataFrame({"city": ["Delhi", "Pune", "Delhi"]})
     assert detect_inconsistent_categories(df) == []
 
+
+# ---------- mixed types ----------
+def test_text_inside_number_column_found():
+    df = pd.DataFrame({"marks": ["78", "85", "abc", "92", "67", "88", "seventy", "74", "81", "90"]})
+    issues = detect_mixed_types(df)
+    assert len(issues) == 1
+    assert issues[0]["column"] == "marks"
+    assert issues[0]["rows"] == [2, 6]
+
+
+def test_text_and_date_columns_are_not_flagged_as_mixed():
+    df = pd.DataFrame({
+        "city": ["Delhi", "Pune", "Delhi", "Goa"],
+        "when": ["2024-01-05", "2024-02-10", "2024-03-01", "2024-04-09"],
+    })
+    assert detect_mixed_types(df) == []
+
+
+def test_real_number_column_is_not_flagged():
+    df = pd.DataFrame({"price": [10.5, 20.0, 30.25]})
+    assert detect_mixed_types(df) == []
+    
 
 # ---------- negative values ----------
 def test_negative_values_found():
