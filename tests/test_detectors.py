@@ -1,6 +1,8 @@
 import pandas as pd
 
 from src.detectors import (
+    DETECTORS,
+    detect_category_typos,
     detect_duplicates,
     detect_future_dates,
     detect_inconsistent_categories,
@@ -58,6 +60,34 @@ def test_category_spellings_found():
 def test_clean_categories_have_no_issue():
     df = pd.DataFrame({"city": ["Delhi", "Pune", "Delhi"]})
     assert detect_inconsistent_categories(df) == []
+
+
+# ---------- category typos ----------
+def test_category_typo_found():
+    df = pd.DataFrame({"city": ["Mumbai"] * 4 + ["Mumbay"] + ["Delhi"] * 4})
+    issues = detect_category_typos(df)
+    assert len(issues) == 1
+    assert issues[0]["rows"] == [4]
+
+
+def test_different_categories_are_not_typos():
+    df = pd.DataFrame({"sex": ["male"] * 6 + ["female"] * 5})
+    assert detect_category_typos(df) == []
+
+
+def test_case_and_space_variants_are_not_reported_as_typos():
+    df = pd.DataFrame({"city": ["Delhi"] * 4 + ["delhi "] + ["Pune"] * 4})
+    assert detect_category_typos(df) == []
+
+
+def test_numbers_stored_as_text_are_not_typos():
+    df = pd.DataFrame({"code": ["1000"] * 6 + ["100"] + ["10000"] * 5})
+    assert detect_category_typos(df) == []
+
+
+# ---------- detector list ----------
+def test_each_detector_is_listed_once():
+    assert len(DETECTORS) == len(set(DETECTORS))
 
 
 # ---------- mixed types ----------

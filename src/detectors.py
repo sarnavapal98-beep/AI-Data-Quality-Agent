@@ -6,6 +6,9 @@ An issue is a dict: {"type", "column", "rows", "message"}.
 
 import warnings
 
+import warnings
+from difflib import SequenceMatcher
+
 import pandas as pd
 
 
@@ -93,6 +96,54 @@ def detect_inconsistent_categories(df):
                     "rows": group.index.tolist(),
                     "message": f"'{col}' has {len(spellings)} spellings of '{key}': {spellings}",
                 })
+    return issues
+
+
+def detect_category_typos(df, min_similarity=0.8, max_categories=50, min_length=5):
+    """Find rare values that look like a typo of a much more common value.
+
+    Example: 'Mumbay' (1 row) in a column where 'Mumbai' appears 40 times.
+    Spelling differences that are only upper/lower case or extra spaces are
+    handled by detect_inconsistent_categories, so they are ignored here.
+    """
+    issues = []
+    for col in df.columns:
+        if not pd.api.types.is_string_dtype(df[col]):
+            continue
+        values = df[col].dropna()
+        if values.empty:
+            continue
+
+        cleaned = values.str.strip().str.lower()
+        counts = cleaned.value_counts()
+
+        # Only columns that behave like categories: few distinct values, repeated often.
+        if len(counts) > max_categories or len(counts) > 0.5 * len(values):
+            continue
+
+        for rare, rare_n in counts.items():
+            if len(rare) < min_length or any(ch.isdigit() for ch in rare):
+                continue
+            for common, common_n in counts.items():  # most common first
+                if common == rare or common_n < 3 * rare_n:
+                    continue
+                if any(ch.isdigit() for ch in common):
+                    continue
+                if SequenceMatcher(None, rare, common).ratio() >= min_similarity:
+                    mask = cleaned == rare
+                    rare_text = values[mask].iloc[0]
+                    common_text = values[cleaned == common].iloc[0]
+                    issues.append({
+                        "type": "category_typo",
+                        "column": col,
+                        "rows": values.index[mask].tolist(),
+                        "message": (
+                            f"'{col}': '{rare_text}' ({rare_n} row(s)) looks like a typo of "
+                            f"'{common_text}' ({common_n} rows)"
+                        ),
+                        "note": "Similar spelling is only a hint. Check that these are really the same thing.",
+                    })
+                    break
     return issues
 
 
@@ -199,15 +250,22 @@ def detect_future_dates(df):
     return issues
 
 
+
+DETECTORS = [
+    detect_duplicates,
+    detect_missing,
+    detect_inconsistent_categories,
+    detect_category_typos,
+    detect_mixed_types,
+    detect_negative_values,
+    detect_outliers,
+    detect_future_dates,
+]
+
 def run_all_detectors(df):
-    """Run every detector and return one combined list of issues."""
+    """Run every detector in DETECTORS and return one combined list of issues."""
     df = parse_date_columns(df)
-    return (
-        detect_duplicates(df)
-        + detect_missing(df)
-        + detect_inconsistent_categories(df)
-        + detect_mixed_types(df)
-        + detect_negative_values(df)
-        + detect_outliers(df)
-        + detect_future_dates(df)
-    )
+    issues = []
+    for detector in DETECTORS:
+        issues.extend(detector(df))
+    return issues
