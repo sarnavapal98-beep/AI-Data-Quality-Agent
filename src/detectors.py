@@ -142,6 +142,7 @@ def detect_category_typos(df, min_similarity=0.8, max_categories=50, min_length=
                             f"'{common_text}' ({common_n} rows)"
                         ),
                         "note": "Similar spelling is only a hint. Check that these are really the same thing.",
+                        "details": {"correct": common_text},
                     })
                     break
     return issues

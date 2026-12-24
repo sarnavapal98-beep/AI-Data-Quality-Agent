@@ -4,6 +4,7 @@ import pandas as pd
 import streamlit as st
 
 from src.detectors import run_all_detectors
+from src.fixes import apply_fix, suggest_fixes
 from src.profiler import dataset_summary, profile_dataframe
 
 MAX_MB = 20
@@ -62,3 +63,13 @@ else:
             st.dataframe(df.loc[rows[:20]], width="stretch")
             if len(rows) > 20:
                 st.caption(f"Showing the first 20 of {len(rows)} affected rows.")
+            st.markdown("**Suggested fixes** (a dry run on a copy; nothing is changed yet)")
+            suggestions = suggest_fixes(issue, df)
+            if not suggestions:
+                st.write("No automatic fix is available for this issue.")
+            for suggestion in suggestions:
+                try:
+                    _, result = apply_fix(df, suggestion["fix"], **suggestion["params"])
+                except Exception as exc:
+                    result = f"Not possible: {exc}"
+                st.write(f"- {suggestion['label']}  \n  Result: {result}")

@@ -113,6 +113,52 @@ FIXES = {
 }
 
 
+def suggest_fixes(issue, df):
+    """Return the fixes that make sense for one detected issue, best first.
+
+    Each suggestion is a dict: {"fix": a name in FIXES, "params": {...}, "label": text}.
+    """
+    kind = issue["type"]
+    column = issue.get("column")
+    rows = issue["rows"]
+    suggestions = []
+
+    def add(fix, label, **params):
+        suggestions.append({"fix": fix, "params": params, "label": label})
+
+    if kind == "duplicate_rows":
+        add("remove_duplicates", "Remove duplicate rows (keep the first copy)")
+
+    elif kind == "missing_values":
+        mostly_empty = len(df) > 0 and len(rows) / len(df) > 0.5
+        fill = ("fill_missing",
+                f"Fill the missing values in '{column}' (median for numbers, most common value for text)")
+        drop = ("drop_column", f"Drop the column '{column}'")
+        for fix, label in ([drop, fill] if mostly_empty else [fill, drop]):
+            add(fix, label, column=column)
+
+    elif kind == "inconsistent_category":
+        add("standardize_categories",
+            f"Make all spellings in '{column}' use the most common one", column=column)
+
+    elif kind == "category_typo":
+        correct = issue.get("details", {}).get("correct")
+        if correct is not None:
+            add("replace_values", f"Replace the typo with '{correct}'",
+                column=column, rows=rows, new_value=correct)
+
+    elif kind == "mixed_types":
+        add("convert_to_numeric",
+            f"Convert '{column}' to numbers (values that are not numbers become missing)",
+            column=column)
+
+    elif kind in ("negative_values", "outliers", "future_dates"):
+        add("set_to_missing", f"Set the wrong value(s) in '{column}' to missing",
+            column=column, rows=rows)
+        add("drop_rows", "Delete the affected row(s)", rows=rows)
+
+    return suggestions
+
 def apply_fix(df, name, **params):
     """Apply one fix from FIXES after checking it is safe to do so."""
     if name not in FIXES:
